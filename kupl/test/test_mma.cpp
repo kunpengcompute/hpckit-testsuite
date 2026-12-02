@@ -7,7 +7,7 @@
 using namespace kupl::tensor;
 
 #if defined(__clang__)
-#define test_kupl_za
+#define test_kupl_za        __kupl_mma
 #define test_kupl_streaming
 #elif defined(__GNUC__)
 #define test_kupl_za        __arm_new("za")
@@ -32,13 +32,14 @@ void mma_32x16x1_F64F64F64_kernel(double *data_a, double *data_b, double *data_c
     auto atom_mma_shape = make_shape(Int<1>{}, Int<1>{}, Int<512>{});
     auto tiled_mma = make_tiled_mma(Ops<KP36_32x16x1_F64F64F64>{}, atom_mma_shape);
     auto atom_store_shape = make_shape(Int<1>{}, Int<1>{});
-    auto tiled_store = make_tiled_store(Ops<KP36_32x16_F64_STORE>{}, atom_store_shape);
+    auto tiled_store = make_tiled_copy(Ops<KP36_32x16_F64_STORE>{}, atom_store_shape);
 
     auto tensor_a = make_tensor(data_a, layout_a);
     auto tensor_b = make_tensor(data_b, layout_b);
     auto tensor_c = make_tensor(data_c, layout_c);
-    mma(tiled_mma, tensor_c, tensor_a, tensor_b, tensor_c);
-    store(tiled_store, tensor_c);
+    auto tensor_za = make_tensor<decltype(tensor_c)::element_type>(layout_c);
+    mma(tiled_mma, tensor_za, tensor_a, tensor_b, tensor_c);
+    copy(tiled_store, tensor_c, tensor_za);
 }
 
 TEST(test_mma, kupl_mma_001)
