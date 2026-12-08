@@ -68,55 +68,84 @@ int main(int argc, char** argv)__arm_streaming {
 #else
 int main(int argc, char** argv) {
 #endif
-    assert(argc == 4);
+    assert(argc == 6);
     int nx = atoi(argv[1]);
     int ny = atoi(argv[2]);
     int nz = atoi(argv[3]);
-    int dimension = 2;
-    int radius = 4;
+    int dimension = atoi(argv[4]);
+    int radius = atoi(argv[5]);
     int GZ_x = 8, GZ_y = 4, GZ_z = 4;
     int grid_dim_x = ceil(nx, 8)*8 + 2*GZ_x;
     int grid_dim_y = ny + 2*GZ_y;
     int grid_dim_z = nz + 2*GZ_z;
     int n_threads = omp_get_max_threads();
-    printf("start test kurtm 2d kernel.\n");
+    printf("benchmark configuration:\n");
+    printf("	benchmark datatype: double\n");
+    printf("	dimension: %d\n", dimension);
+    printf("	radius: %d\n", radius);
+    printf("	input grid layout: grid\n");
+    printf("	output grid layout: grid\n");
+    printf("	grid size: %d, %d, %d\n", nx, ny, nz);
+    printf("	tile size: [512, 8, 128]\n");
+    printf("	number of threads: %d\n", n_threads);
+    printf("	brick size: [8, 8, 4]\n");
+    printf("	use alignment: True\n");
+    printf("\nbegin tests:\n");
+    printf("malloc grid...\n");
 
     double* alpha = (double*)malloc(sizeof(double)*729);
     double* p0 = (double*)aligned_alloc(64, sizeof(double)*grid_dim_x*grid_dim_y*grid_dim_z);
     double* p1 = (double*)aligned_alloc(64, sizeof(double)*grid_dim_x*grid_dim_y*grid_dim_z);
 
+    printf("initalizing input grid...\n");
     for(int i = 0; i < 729; i += 1) {
         alpha[i] = uniform<double>();
     }
     for(int i = 0; i < grid_dim_x*grid_dim_y*grid_dim_z; i += 1) {
         p0[i] = uniform<double>();
     }
+    printf("zeroing output grid...\n");
     memset(p1, 0, sizeof(double)*grid_dim_x*grid_dim_y*grid_dim_z);
 
     kurtm_stencil_factor_t kernel_factor[3] = {KURTM_STENCIL_FACTOR_IMMU, KURTM_STENCIL_FACTOR_IMMU, KURTM_STENCIL_FACTOR_IMMU};
     kurtm_stencil_kernel_t *kernel = NULL;
-    kurtm_stencil_direct_t kernel_dircet[3] = {KURTM_STENCIL_DIRECT_ON, KURTM_STENCIL_DIRECT_ON, KURTM_STENCIL_DIRECT_OFF};
-    kernel = kurtm_stencil_2dkernel_create(radius, KURTM_STENCIL_TYPE_BOX,
-                                           kernel_dircet, kernel_factor,
-                                           alpha);
+    if (dimension == 2) {
+        kurtm_stencil_direct_t kernel_dircet[3] = {KURTM_STENCIL_DIRECT_ON, KURTM_STENCIL_DIRECT_ON, KURTM_STENCIL_DIRECT_OFF};
+        kernel = kurtm_stencil_2dkernel_create(radius, KURTM_STENCIL_TYPE_BOX,
+                                               kernel_dircet, kernel_factor,
+                                               alpha);
+    } else if (dimension == 3) {
+        kurtm_stencil_direct_t kernel_dircet[3] = {KURTM_STENCIL_DIRECT_ON, KURTM_STENCIL_DIRECT_ON, KURTM_STENCIL_DIRECT_ON};
+        kernel = kurtm_stencil_3dkernel_create(radius, KURTM_STENCIL_TYPE_BOX,
+                                               kernel_dircet, kernel_factor,
+                                               alpha);
+    }
 
     int dimSize[3] = {nx, ny, nz};
     int dimStep[3] = {1, grid_dim_x, grid_dim_x * grid_dim_y};
 
+    size_t total_elements =
+    (size_t)grid_dim_x * grid_dim_y * grid_dim_z;
+    size_t offset =(size_t)GZ_x + (size_t)GZ_y * dimStep[1] + (size_t)GZ_z * dimStep[2];
+    size_t tensor_bytes = (total_elements - offset) * sizeof(double);
+
     kurtm_tensor_t *in = kurtm_tensor_create(
-        &p0[index_g(GZ_x, GZ_y, GZ_z, grid_dim_x, grid_dim_y)],
+        p0 + offset, tensor_bytes, NULL,
         dimSize, dimStep, KURTM_TENSOR_DOUBLE);
     kurtm_tensor_t *ou = kurtm_tensor_create(
-        &p1[index_g(GZ_x, GZ_y, GZ_z, grid_dim_x, grid_dim_y)],
+        p1 + offset, tensor_bytes, NULL,
         dimSize, dimStep, KURTM_TENSOR_DOUBLE);
 
+    printf("running benchmark...\n");
 
     double elapsed_time = time_func([&](){
         kurtm_stencil_run(in, ou, kernel);
     });
 
-    printf("end test kurtm 2d kernel. PASSED\n");
+    printf("run benchmark complete\n");
+    printf("	elapsed time: %lfs\n", elapsed_time);
+    printf("	bandwidth: %lfGB/s\n", sizeof(double)*nx*ny*nz*2 / (elapsed_time * 1024*1024*1024));
+    printf("	FLOPS: %lfGFLOPS\n", 161.0*nx*ny*nz / (elapsed_time * 1024*1024*1024));
 
-    printf("1 tests ran, 1 tests PASSED, 0 tests FAILED.\n");
     return 0;
 }
