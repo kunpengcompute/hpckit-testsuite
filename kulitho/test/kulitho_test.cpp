@@ -82,7 +82,7 @@ int kulitho_laplacian_01()
     printf("start test kulitho_laplacian_01\n");
     size_t rows = 3, cols = 3;
     double src[] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0};
-    double dst[rows * cols];
+    double dst[] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
 
     kulitho::kulitho_laplacian(src, rows, cols, dst);
     if (verify_laplacian(dst, rows, cols)) {
